@@ -474,18 +474,37 @@ namespace EditorExtensionsRedux
         }
         //
         // This is to protect against another mod saving the game settings while these values are set to null.
-        // This will reset the values back to stock, save it and then set them null again 
+        // This will reset the values back to stock, write just those two keys to the file and then set them null again 
+        //
+        // GameSettings.SaveSettings() must not be called from here: this event fires inside GameSettings.WriteCfg(),
+        // and Kopernicus swaps the terrain presets around that method. A nested save makes it lose the modified presets.
         //
         void OnGameSettingsWritten()
         {
-            Log.Info("OnGameSettingsWritten, resetting Symmetry and Angle keys after a save to original settings and saving");
-            // Reset the GameSettings
+            Log.Info("OnGameSettingsWritten, writing the original Symmetry and Angle keys to the settings file");
+
+            string path = KSPUtil.ApplicationRootPath + "settings.cfg";
+            ConfigNode settings = ConfigNode.Load(path);
+            if (settings == null)
+            {
+                Log.Error("OnGameSettingsWritten, could not read " + path);
+                return;
+            }
 
             SetKeysToSavedSettings();
-
-            SafeWriteSettings();
-
+            WriteKey(settings, "Editor_toggleSymMode", GameSettings.Editor_toggleSymMode);
+            WriteKey(settings, "Editor_toggleAngleSnap", GameSettings.Editor_toggleAngleSnap);
+            settings.Save(path, "KSP Game Settings");
             SetKeysToNoneValue();
+        }
+
+        static void WriteKey(ConfigNode settings, string name, KeyBinding key)
+        {
+            ConfigNode node = settings.GetNode(name);
+            if (node == null)
+                return;
+            node.ClearData();
+            key.Save(node);
         }
 
         public void SafeWriteSettings()
@@ -509,8 +528,8 @@ namespace EditorExtensionsRedux
                 // and then for whatever reason, the game exits before EEX can save the correct settings.
 
                 // The second part of the fix was adding the method OnGameSettingsWritten(), which watches for anything
-                // which saves the Settings file.  When that happens, the method will set the correct values to the keys, save it
-                // and then set them back to what the mod requires.
+                // which saves the Settings file.  When that happens, the method will write the correct values of the keys to the
+                // file and then set them back to what the mod requires.
                 //
                 // The SafeWrite is the third part of the fix, where the SaveSettings is prefixed by removing the event call, 
                 // saving the settings and then putting the event call back.  This prevents an endless loop
